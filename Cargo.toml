@@ -22,6 +22,8 @@ bindgen = { version = "0.72", optional = true }
 
 [features]
 use-bindgen = ["bindgen"]
+# Link no library: load libasound.so.2 with dlopen on first use (src/dynamic.rs).
+dlopen = []
 
 [[bin]]
 name = "regenerate_bindings"
