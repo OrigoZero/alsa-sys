@@ -30,8 +30,27 @@ pub const SND_SEQ_EVENT_LENGTH_MASK: u8 = 3 << 2;
 pub const SND_SEQ_EVENT_LENGTH_VARIABLE: u8 = 1 << 2;
 pub const SND_SEQ_EVENT_LENGTH_VARUSR: u8 = 2 << 2;
 
-#[cfg(feature = "use-bindgen")]
+/// The shared library ALSA's functions come from.
+pub const LIBRARY: &str = "libasound.so.2";
+
+#[cfg(feature = "dlopen")]
+#[macro_use]
+mod dynamic;
+
+#[cfg(feature = "dlopen")]
+pub use dynamic::is_available;
+
+/// Whether libasound is loaded: always `true` in a build that links it.
+#[cfg(not(feature = "dlopen"))]
+pub fn is_available() -> bool {
+    true
+}
+
+#[cfg(feature = "dlopen")]
+include!(concat!(env!("OUT_DIR"), "/functions.rs"));
+
+#[cfg(all(not(feature = "dlopen"), feature = "use-bindgen"))]
 include!(concat!(env!("OUT_DIR"), "/generated.rs"));
 
-#[cfg(not(feature = "use-bindgen"))]
+#[cfg(all(not(feature = "dlopen"), not(feature = "use-bindgen")))]
 include!("generated.rs");

@@ -3,7 +3,15 @@ extern crate pkg_config;
 #[cfg(feature = "use-bindgen")]
 extern crate bindgen;
 
+use std::env;
+use std::fs;
+use std::path::PathBuf;
+
 fn main() {
+    if env::var_os("CARGO_FEATURE_DLOPEN").is_some() {
+        build_dlopen();
+        return;
+    }
     match pkg_config::Config::new().statik(false).probe("alsa") {
         Err(pkg_config::Error::Failure { command, output }) => panic!(
             "Pkg-config failed - usually this is because alsa development headers are not installed.\n\n\
@@ -16,6 +24,48 @@ fn main() {
             generate_bindings(&_alsa_library);
         } 
     };
+}
+
+/// The `dlopen` build: links nothing, and turns each `extern "C"` block of
+/// the bindings into a `dynamic_function!` that calls the function through
+/// the address it looks up in libasound at run time.
+fn build_dlopen() {
+    let out_dir = PathBuf::from(env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
+    #[cfg(feature = "use-bindgen")]
+    let bindings = {
+        let alsa_library = pkg_config::Config::new()
+            .statik(false)
+            .cargo_metadata(false)
+            .probe("alsa")
+            .expect("use-bindgen reads the alsa headers pkg-config names");
+        generate_bindings(&alsa_library);
+        out_dir.join("generated.rs")
+    };
+    #[cfg(not(feature = "use-bindgen"))]
+    let bindings = {
+        println!("cargo:rerun-if-changed=src/generated.rs");
+        PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"))
+            .join("src/generated.rs")
+    };
+    let source = fs::read_to_string(&bindings).expect("the bindings are readable");
+    fs::write(out_dir.join("functions.rs"), dynamic_functions(&source))
+        .expect("OUT_DIR is writable");
+}
+
+/// The bindings with every `extern "C" { ... }` block written as
+/// `dynamic_function! { ... }`.
+fn dynamic_functions(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    for line in source.lines() {
+        let trimmed = line.trim_end();
+        if trimmed == "unsafe extern \"C\" {" || trimmed == "extern \"C\" {" {
+            out.push_str("dynamic_function! {");
+        } else {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    out
 }
 
 #[cfg(feature = "use-bindgen")]
